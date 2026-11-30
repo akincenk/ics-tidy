@@ -20,7 +20,8 @@ Fri 2026-11-27
   16:00-17:00    Month-end inventory report due  [work]
   22:00-02:00+1d Night delivery window (help a friend move)  [home]
 warning: examples/home.ics: VEVENT B1E3C0DE-0004@home.example: unknown time zone "Pacific Standard Time", read as local time
-ics-tidy: 3 files, 15 events, 5 entries from 2026-11-26 to 2026-11-27 (America/Vancouver); removed 1 same-UID copies and 1 same title-and-time entries; 1 cancelled skipped; 1 warnings
+warning: home: event "Gym" (UID B1E3C0DE-0005@home.example): DTSTART does not match RRULE "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261231"; shown as the first instance
+ics-tidy: 3 files, 15 events, 5 entries from 2026-11-26 to 2026-11-27 (America/Vancouver); removed 1 same-UID copies and 1 same title-and-time entries; 1 cancelled skipped; 2 warnings
 ```
 
 The calendars in `examples/` are made up. The agenda goes to standard output; warnings and the summary line go to standard error, so `> agenda.txt` keeps only the agenda.
@@ -69,7 +70,7 @@ ics-tidy agenda [--from YYYY-MM-DD] [--to YYYY-MM-DD | --days N] [--tz ZONE] [--
 - `-` as a file name reads standard input. The calendar name shown in brackets is the file name without `.ics`.
 - An entry is listed when any part of it falls inside the range.
 
-CSV columns are `start,end,all_day,summary,location,calendar,uid`. Timed entries use `2026-11-26T15:00` with the end time exclusive; all-day entries use dates with the last day inclusive (a two-day stock take is `2026-11-28,2026-11-29`). Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading apostrophe, because calendar files come from other people.
+CSV columns are `start,end,all_day,summary,location,calendar,uid`. Timed entries use `2026-11-26T15:00` with the end time exclusive; all-day entries use dates with the last day inclusive (a two-day stock take is `2026-11-28,2026-11-29`). Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading apostrophe, because calendar files come from other people. For the same reason, control characters in calendar text (such as the `ESC` that starts a terminal escape sequence) are written escaped, as `\u{1b}`, in the agenda, the CSV and warnings; tabs and line breaks inside quoted CSV fields stay as they are.
 
 ```console
 $ ics-tidy agenda --from 2026-11-26 --to 2026-11-26 --tz America/Vancouver --format csv examples/work.ics examples/home.ics
@@ -88,7 +89,7 @@ Writes one `VCALENDAR` with `VERSION`, `PRODID` and `CALSCALE`, one copy of each
 
 ### Exit status
 
-0 on success, also when there were warnings. 1 with `--strict` when there was at least one warning (the output is still written, so a script can keep it or throw it away). 2 for usage errors, files that cannot be read, and input with no `VCALENDAR` at all, such as an empty file or an HTML login page saved as `.ics`; nothing is written in that case. A calendar that has a `VCALENDAR` but no events is fine.
+0 on success, also when there were warnings. 1 with `--strict` when there was at least one warning (the output is still written, so a script can keep it or throw it away). 2 for usage errors (including a range outside the years 1 to 9999), files that cannot be read, and input with no `VCALENDAR` at all, such as an empty file or an HTML login page saved as `.ics`; nothing is written in that case. A calendar that has a `VCALENDAR` but no events is fine.
 
 ```sh
 ics-tidy agenda --strict --days 1 work.ics home.ics > today.txt || echo "check the warnings"

@@ -89,14 +89,19 @@ pub fn parse_duration(s: &str) -> Result<Duration, String> {
                 let n: i64 = num.parse().map_err(|_| bad())?;
                 num.clear();
                 any = true;
-                total += match (unit, in_time) {
-                    ('W', false) => Duration::weeks(n),
-                    ('D', false) => Duration::days(n),
-                    ('H', true) => Duration::hours(n),
-                    ('M', true) => Duration::minutes(n),
-                    ('S', true) => Duration::seconds(n),
+                let part = match (unit, in_time) {
+                    ('W', false) => Duration::try_weeks(n),
+                    ('D', false) => Duration::try_days(n),
+                    ('H', true) => Duration::try_hours(n),
+                    ('M', true) => Duration::try_minutes(n),
+                    ('S', true) => Duration::try_seconds(n),
                     _ => return Err(bad()),
                 };
+                total = part
+                    .and_then(|p| total.checked_add(&p))
+                    // Longer than iCalendar's four-digit years: date arithmetic would overflow.
+                    .filter(|t| t.abs() <= Duration::days(10_000 * 366))
+                    .ok_or_else(bad)?;
             }
         }
     }
@@ -264,7 +269,20 @@ mod tests {
         assert_eq!(parse_duration("P1D").unwrap(), Duration::days(1));
         assert_eq!(parse_duration("-P2W").unwrap(), Duration::weeks(-2));
         assert_eq!(parse_duration("P1DT12H").unwrap(), Duration::hours(36));
-        for bad in ["", "P", "PT", "1H", "PT5", "P1H", "PT1D"] {
+        for bad in [
+            "",
+            "P",
+            "PT",
+            "1H",
+            "PT5",
+            "P1H",
+            "PT1D",
+            "P99999999999W",
+            "P106751991167300D",
+            "P20000000W",
+            "-P20000000W",
+            "PT9223372036854775807S",
+        ] {
             assert!(parse_duration(bad).is_err(), "{bad} should fail");
         }
     }

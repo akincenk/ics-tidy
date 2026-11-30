@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Datelike, Days, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -74,7 +74,7 @@ fn main() -> ExitCode {
         Ok(warnings) if strict && warnings > 0 => ExitCode::from(1),
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("ics-tidy: {e}");
+            eprintln!("ics-tidy: {}", render::escape_controls(&e, &[]));
             ExitCode::from(2)
         }
     }
@@ -157,6 +157,9 @@ fn display_zone(name: Option<&str>) -> Result<Tz, String> {
     }
 }
 
+/// Exclusive end of the last day a range may show, 9999-12-31.
+const LAST_END: NaiveDate = NaiveDate::from_ymd_opt(10000, 1, 1).unwrap();
+
 /// Returns the number of warnings.
 fn run(cli: Cli) -> Result<usize, String> {
     let mut warnings = Vec::new();
@@ -174,9 +177,12 @@ fn run(cli: Cli) -> Result<usize, String> {
             let from = from.unwrap_or_else(|| Utc::now().with_timezone(&display).date_naive());
             let end_day = match to {
                 Some(t) if t < from => return Err(format!("--to {t} is before --from {from}")),
-                Some(t) => t + Duration::days(1),
-                None => from + Duration::days(i64::from(days)),
-            };
+                Some(t) => t.succ_opt(),
+                None => from.checked_add_days(Days::new(u64::from(days))),
+            }
+            .filter(|end| from.year() >= 1 && end.year() <= 9999 || *end == LAST_END)
+            // iCalendar dates have four-digit years; past them chrono's limits are near.
+            .ok_or_else(|| format!("date range from {from} goes outside the years 1 to 9999"))?;
             let range = agenda::Range {
                 from: event::midnight(from),
                 to: event::midnight(end_day),
@@ -195,10 +201,10 @@ fn run(cli: Cli) -> Result<usize, String> {
             print_out(&out)?;
 
             for w in &warnings {
-                eprintln!("warning: {w}");
+                eprintln!("warning: {}", render::escape_controls(&w.to_string(), &[]));
             }
             for w in &report.warnings {
-                eprintln!("warning: {w}");
+                eprintln!("warning: {}", render::escape_controls(w, &[]));
             }
             eprintln!(
                 "ics-tidy: {} files, {} events, {} entries from {from} to {} ({display}); removed {} same-UID copies and {} same title-and-time entries; {} cancelled skipped; {} warnings",
@@ -231,7 +237,7 @@ fn run(cli: Cli) -> Result<usize, String> {
                 None => print_out(&out)?,
             }
             for w in &warnings {
-                eprintln!("warning: {w}");
+                eprintln!("warning: {}", render::escape_controls(&w.to_string(), &[]));
             }
             eprintln!(
                 "ics-tidy: {} files, {} components in, {} out; removed {} same-UID copies and {} same-content events; {} time zones; {} warnings",
