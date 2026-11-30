@@ -90,12 +90,14 @@ fn one_line(s: &str) -> String {
 }
 
 /// Text from calendar files is untrusted: control characters (ESC, the C1
-/// CSI, ...) could drive the terminal, so they are written escaped, as `\u{1b}`.
+/// CSI, ...) could drive the terminal and bidirectional controls (U+202E, ...)
+/// could reorder what it shows, so they are written escaped, as `\u{1b}`.
 /// Characters in `keep` pass unchanged.
 pub fn escape_controls(s: &str, keep: &[char]) -> String {
     s.chars()
         .map(|c| {
-            if c.is_control() && !keep.contains(&c) {
+            let bidi = matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            if (c.is_control() || bidi) && !keep.contains(&c) {
                 c.escape_debug().to_string()
             } else {
                 c.to_string()
@@ -184,6 +186,29 @@ mod tests {
         o.summary = "-x\u{1b}\ty".into();
         let row = csv(&[o]);
         assert!(row.contains(",'-x\\u{1b}\ty,"), "{row}");
+    }
+
+    #[test]
+    fn bidi_controls_are_escaped() {
+        let all = "\u{200e}\u{200f}\u{061c}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let mut o = occ(
+            "2026-11-23 09:00",
+            "2026-11-23 10:00",
+            false,
+            &format!("Pay{all}"),
+        );
+        o.location = "\u{202e}kcoD".into();
+        let out = text(&[o.clone()]) + &csv(&[o]);
+        assert!(!out.chars().any(|c| all.contains(c)), "{out:?}");
+        assert!(
+            out.contains("Pay\\u{200e}\\u{200f}\\u{61c}\\u{202a}\\u{202b}\\u{202c}\\u{202d}\\u{202e}\\u{2066}\\u{2067}\\u{2068}\\u{2069} (\\u{202e}kcoD)"),
+            "{out}"
+        );
+        // Neighbours of the ranges are ordinary text.
+        assert_eq!(
+            escape_controls("\u{2029}\u{206a}\u{2065}", &[]),
+            "\u{2029}\u{206a}\u{2065}"
+        );
     }
 
     #[test]
