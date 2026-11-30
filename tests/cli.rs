@@ -148,6 +148,56 @@ fn usage_errors_exit_2() {
         2
     );
     assert_eq!(run(&["agenda"]).0, 2);
+    // Too large to add to the date: a usage error, not a panic (exit 101).
+    let (code, out, err) = run(&[
+        "agenda",
+        "--from",
+        "2026-11-23",
+        "--days",
+        "4294967295",
+        FILES[0],
+    ]);
+    assert_eq!(code, 2, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("goes outside the years 1 to 9999"), "{err}");
+    let (code, _, err) = run(&["agenda", "--from", "9999-12-31", "--days", "2", FILES[0]]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = run(&["agenda", "--from", "9999-12-31", "--days", "1", FILES[0]]);
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn control_characters_do_not_reach_the_terminal() {
+    let file = std::env::temp_dir().join(format!("ics-tidy-esc-{}.ics", std::process::id()));
+    std::fs::write(
+        &file,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u\u{1b}[2J\r\nDTSTART;TZID=Nowhere:20261123T090000\r\nDTEND;TZID=Nowhere:20261123T100000\r\nSUMMARY:A\u{1b}[31mRED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    )
+    .unwrap();
+    let f = file.to_str().unwrap();
+    for format in ["text", "csv"] {
+        let (code, out, err) = run(&[
+            "agenda",
+            "--from",
+            "2026-11-23",
+            "--tz",
+            "UTC",
+            "--format",
+            format,
+            f,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            !out.contains('\u{1b}') && !err.contains('\u{1b}'),
+            "{out:?} {err:?}"
+        );
+        assert!(out.contains("A\\u{1b}[31mRED"), "{out}");
+        assert!(
+            err.contains("VEVENT u\\u{1b}[2J: unknown time zone"),
+            "{err}"
+        );
+    }
+    std::fs::remove_file(file).ok();
 }
 
 #[test]

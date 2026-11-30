@@ -48,7 +48,7 @@ pub fn text(list: &[Occurrence]) -> String {
         if !o.location.is_empty() {
             out.push_str(&format!(" ({})", one_line(&o.location)));
         }
-        out.push_str(&format!("  [{}]\n", o.calendar));
+        out.push_str(&format!("  [{}]\n", escape_controls(&o.calendar, &[])));
     }
     out
 }
@@ -86,12 +86,28 @@ pub fn csv(list: &[Occurrence]) -> String {
 }
 
 fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    escape_controls(&s.split_whitespace().collect::<Vec<_>>().join(" "), &[])
+}
+
+/// Text from calendar files is untrusted: control characters (ESC, the C1
+/// CSI, ...) could drive the terminal, so they are written escaped, as `\u{1b}`.
+/// Characters in `keep` pass unchanged.
+pub fn escape_controls(s: &str, keep: &[char]) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_control() && !keep.contains(&c) {
+                c.escape_debug().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// Quote a CSV field. Text from calendar files is untrusted: a value that a
 /// spreadsheet would run as a formula gets a leading apostrophe.
 fn field(s: &str) -> String {
+    let s = &escape_controls(s, &['\t', '\n', '\r']);
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}")
     } else {
@@ -147,6 +163,27 @@ mod tests {
             csv(&list),
             "start,end,all_day,summary,location,calendar,uid\r\n2026-11-23T09:00,2026-11-23T10:00,false,\"'=HYPERLINK(\"\"x\"\"), now\",,work,u1\r\n"
         );
+    }
+
+    #[test]
+    fn control_characters_are_escaped() {
+        let mut o = occ(
+            "2026-11-23 09:00",
+            "2026-11-23 10:00",
+            false,
+            "A\u{1b}[31mRED\u{9b}2J",
+        );
+        o.location = "Dock\u{7}".into();
+        o.calendar = "w\u{1b}]0;x\u{7}".into();
+        let out = text(&[o.clone()]);
+        assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out:?}");
+        assert!(
+            out.contains("A\\u{1b}[31mRED\\u{9b}2J (Dock\\u{7})  [w\\u{1b}]0;x\\u{7}]"),
+            "{out}"
+        );
+        o.summary = "-x\u{1b}\ty".into();
+        let row = csv(&[o]);
+        assert!(row.contains(",'-x\\u{1b}\ty,"), "{row}");
     }
 
     #[test]
