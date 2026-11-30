@@ -171,7 +171,7 @@ fn control_characters_do_not_reach_the_terminal() {
     let file = std::env::temp_dir().join(format!("ics-tidy-esc-{}.ics", std::process::id()));
     std::fs::write(
         &file,
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u\u{1b}[2J\r\nDTSTART;TZID=Nowhere:20261123T090000\r\nDTEND;TZID=Nowhere:20261123T100000\r\nSUMMARY:A\u{1b}[31mRED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u\u{1b}[2J\r\nDTSTART;TZID=Nowhere:20261123T090000\r\nDTEND;TZID=Nowhere:20261123T100000\r\nSUMMARY:A\u{1b}[31mRED\r\nLOCATION:x\u{202e}y\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
     )
     .unwrap();
     let f = file.to_str().unwrap();
@@ -192,6 +192,10 @@ fn control_characters_do_not_reach_the_terminal() {
             "{out:?} {err:?}"
         );
         assert!(out.contains("A\\u{1b}[31mRED"), "{out}");
+        assert!(
+            !out.contains('\u{202e}') && out.contains("x\\u{202e}y"),
+            "{out}"
+        );
         assert!(
             err.contains("VEVENT u\\u{1b}[2J: unknown time zone"),
             "{err}"
