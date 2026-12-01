@@ -32,7 +32,7 @@ People who have the same week spread over several calendars (work, home, a share
 
 ## What it does
 
-- **Recurrence**: `RRULE`, `RDATE` and `EXDATE`, expanded with the [rrule](https://crates.io/crates/rrule) crate. Instances changed in place (`RECURRENCE-ID`) replace the original instance; cancelled instances (`STATUS:CANCELLED`) are left out. A `DTSTART` that the rule would not produce (a Friday start on a Tuesday/Thursday rule) is still shown as the first instance and counts toward `COUNT`, as RFC 5545 3.8.5.3 says, with a warning: the RFC calls such a set undefined, so other programs may show it differently.
+- **Recurrence**: `RRULE`, `RDATE` and `EXDATE`, expanded with the [rrule](https://crates.io/crates/rrule) crate. Instances changed in place (`RECURRENCE-ID`) replace the original instance; cancelled events and instances (`STATUS:CANCELLED`) are left out and counted in the summary line, only those inside the range; `--include-cancelled` shows them marked `[cancelled]`. A `DTSTART` that the rule would not produce (a Friday start on a Tuesday/Thursday rule) is still shown as the first instance and counts toward `COUNT`, as RFC 5545 3.8.5.3 says, with a warning: the RFC calls such a set undefined, so other programs may show it differently.
 - **Time zones**: `TZID` values are IANA names (`America/Vancouver`, also `/Europe/Berlin`). Times are converted to the `--tz` zone, which defaults to this computer's zone. Floating times (no zone) and all-day dates are shown as written. A time inside a daylight saving gap uses the offset from before the gap, and a repeated time means the first one, as RFC 5545 section 3.3.5 says.
 - **Lenient `UNTIL`**: RFC 5545 wants `UNTIL` in UTC when the start has a zone, but many calendars write `UNTIL=20261231`. Such a date is read as the end of that day in the event's zone instead of dropping the rule.
 - **Duplicates, same UID**: events with the same `UID` and `RECURRENCE-ID` (the same event imported twice, or a shared calendar that also appears in your own) are kept once: the highest `SEQUENCE` wins, then the most recent `LAST-MODIFIED` or `DTSTAMP`, then the first file named.
@@ -63,20 +63,20 @@ Or without installing: `cargo run -- agenda examples/work.ics`.
 ### Agenda
 
 ```console
-ics-tidy agenda [--from YYYY-MM-DD] [--to YYYY-MM-DD | --days N] [--tz ZONE] [--format text|csv] [--keep-duplicates] FILE...
+ics-tidy agenda [--from YYYY-MM-DD] [--to YYYY-MM-DD | --days N] [--tz ZONE] [--format text|csv] [--keep-duplicates] [--include-cancelled] FILE...
 ```
 
 - `--from` defaults to today in the `--tz` zone; `--days` defaults to 7; `--to` is inclusive.
 - `-` as a file name reads standard input. The calendar name shown in brackets is the file name without `.ics`.
 - An entry is listed when any part of it falls inside the range.
 
-CSV columns are `start,end,all_day,summary,location,calendar,uid`. Timed entries use `2026-11-26T15:00` with the end time exclusive; all-day entries use dates with the last day inclusive (a two-day stock take is `2026-11-28,2026-11-29`). Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading apostrophe, because calendar files come from other people. For the same reason, control characters in calendar text (such as the `ESC` that starts a terminal escape sequence) and Unicode bidirectional controls (U+200E, U+200F, U+061C, U+202A to U+202E, U+2066 to U+2069, which can reorder what the terminal shows) are written escaped, as `\u{1b}`, in the agenda, the CSV and warnings; tabs and line breaks inside quoted CSV fields stay as they are.
+CSV columns are `start,end,all_day,summary,location,calendar,uid,cancelled`. Timed entries use `2026-11-26T15:00` with the end time exclusive; all-day entries use dates with the last day inclusive (a two-day stock take is `2026-11-28,2026-11-29`). Text that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading apostrophe, because calendar files come from other people. For the same reason, control characters in calendar text (such as the `ESC` that starts a terminal escape sequence) and Unicode bidirectional controls (U+200E, U+200F, U+061C, U+202A to U+202E, U+2066 to U+2069, which can reorder what the terminal shows) are written escaped, as `\u{1b}`, in the agenda, the CSV and warnings; tabs and line breaks inside quoted CSV fields stay as they are.
 
 ```console
 $ ics-tidy agenda --from 2026-11-26 --to 2026-11-26 --tz America/Vancouver --format csv examples/work.ics examples/home.ics
-start,end,all_day,summary,location,calendar,uid
-2026-11-26T06:30,2026-11-26T07:30,false,Gym,,home,B1E3C0DE-0005@home.example
-2026-11-26T15:00,2026-11-26T16:00,false,Dentist,,"work, home",dentist-shared@example.com
+start,end,all_day,summary,location,calendar,uid,cancelled
+2026-11-26T06:30,2026-11-26T07:30,false,Gym,,home,B1E3C0DE-0005@home.example,false
+2026-11-26T15:00,2026-11-26T16:00,false,Dentist,,"work, home",dentist-shared@example.com,false
 ```
 
 ### Merge

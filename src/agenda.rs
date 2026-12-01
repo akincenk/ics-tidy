@@ -24,6 +24,8 @@ pub struct Occurrence {
     /// Calendar names, joined with ", " when the same entry came from several.
     pub calendar: String,
     pub uid: Option<String>,
+    /// From an event or instance with `STATUS:CANCELLED`.
+    pub cancelled: bool,
 }
 
 /// Wall-clock range `[from, to)` in the display zone.
@@ -38,6 +40,7 @@ pub struct Report {
     pub events: usize,
     pub uid_duplicates: usize,
     pub content_duplicates: usize,
+    /// Cancelled entries inside the range.
     pub cancelled: usize,
     pub warnings: Vec<String>,
 }
@@ -45,12 +48,14 @@ pub struct Report {
 /// Most occurrences one event may produce inside the range.
 const MAX_PER_EVENT: u16 = u16::MAX;
 
-/// Build the agenda for `range`, shown in `display`.
+/// Build the agenda for `range`, shown in `display`. Cancelled entries are
+/// counted and left out unless `include_cancelled` is set.
 pub fn agenda(
     events: Vec<Event>,
     range: Range,
     display: Tz,
     keep_duplicates: bool,
+    include_cancelled: bool,
 ) -> (Vec<Occurrence>, Report) {
     let mut report = Report {
         events: events.len(),
@@ -68,10 +73,6 @@ pub fn agenda(
 
     let mut out = Vec::new();
     for e in &events {
-        if e.cancelled {
-            report.cancelled += 1;
-            continue;
-        }
         let skip: &[DateTime<RTz>] = match (&e.uid, e.recurrence_id) {
             (Some(uid), None) => overridden
                 .get(uid.as_str())
@@ -82,15 +83,20 @@ pub fn agenda(
         out.extend(expand(e, skip, range, display, &mut report.warnings));
     }
     out.sort_by(|a, b| {
-        (a.start.date(), !a.all_day, a.start, &a.summary).cmp(&(
+        (a.start.date(), !a.all_day, a.start, &a.summary, a.cancelled).cmp(&(
             b.start.date(),
             !b.all_day,
             b.start,
             &b.summary,
+            b.cancelled,
         ))
     });
     if !keep_duplicates {
         out = dedupe_by_content(out, &mut report);
+    }
+    report.cancelled = out.iter().filter(|o| o.cancelled).count();
+    if !include_cancelled {
+        out.retain(|o| !o.cancelled);
     }
     (out, report)
 }
@@ -125,10 +131,17 @@ fn dedupe_by_uid(events: Vec<Event>, report: &mut Report) -> Vec<Event> {
 /// Drop entries with the same title, start and end as an earlier one; the
 /// kept entry lists every calendar it came from.
 fn dedupe_by_content(list: Vec<Occurrence>, report: &mut Report) -> Vec<Occurrence> {
-    let mut index: HashMap<(String, NaiveDateTime, NaiveDateTime, bool), usize> = HashMap::new();
+    let mut index: HashMap<(String, NaiveDateTime, NaiveDateTime, bool, bool), usize> =
+        HashMap::new();
     let mut kept: Vec<Occurrence> = Vec::new();
     for o in list {
-        let key = (normalize(&o.summary), o.start, o.end, o.all_day);
+        let key = (
+            normalize(&o.summary),
+            o.start,
+            o.end,
+            o.all_day,
+            o.cancelled,
+        );
         match index.get(&key) {
             Some(&i) => {
                 report.content_duplicates += 1;
@@ -334,6 +347,7 @@ fn expand(
                 location: e.location.clone(),
                 calendar: e.calendar.clone(),
                 uid: e.uid.clone(),
+                cancelled: e.cancelled,
             })
         })
         .collect()
@@ -384,6 +398,7 @@ mod tests {
             range("2026-10-01 00:00", "2026-12-01 00:00"),
             Tz::America__Toronto,
             false,
+            false,
         );
         assert_eq!(
             starts(&list),
@@ -404,6 +419,7 @@ mod tests {
             range("2026-11-24 00:00", "2026-11-25 00:00"),
             Tz::America__Toronto,
             false,
+            false,
         );
         assert_eq!(starts(&list), ["2026-11-24 11:00"]);
         assert_eq!(list[0].end, dt("2026-11-24 11:30"));
@@ -422,10 +438,50 @@ mod tests {
             range("2026-11-20 00:00", "2026-11-30 00:00"),
             Tz::UTC,
             false,
+            false,
         );
         assert_eq!(starts(&list), ["2026-11-23 15:00", "2026-11-25 18:00"]);
         assert_eq!(list[1].summary, "Review (moved)");
         assert_eq!(report.cancelled, 1);
+    }
+
+    #[test]
+    fn cancelled_entries_counted_in_range_and_shown_on_request() {
+        // A cancelled series, a cancelled instance of an active series, and an
+        // active event with the same title and time as a cancelled one.
+        let ev = events(
+            "BEGIN:VEVENT\nUID:c\nSTATUS:CANCELLED\nSUMMARY:Old sync\nDTSTART:20261123T090000Z\nRRULE:FREQ=DAILY;COUNT=10\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:r\nSUMMARY:Review\nDTSTART:20261123T150000Z\nRRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:r\nRECURRENCE-ID:20261124T150000Z\nSTATUS:CANCELLED\nSUMMARY:Review\nDTSTART:20261124T150000Z\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:x\nSTATUS:CANCELLED\nSUMMARY:Lunch\nDTSTART:20261125T120000Z\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:y\nSUMMARY:Lunch\nDTSTART:20261125T120000Z\nEND:VEVENT",
+            "work",
+        );
+        let r = range("2026-11-24 00:00", "2026-11-26 00:00");
+        let (list, report) = agenda(ev.clone(), r, Tz::UTC, false, false);
+        assert_eq!(starts(&list), ["2026-11-25 12:00", "2026-11-25 15:00"]);
+        assert!(list.iter().all(|o| !o.cancelled));
+        // Old sync on the 24th and 25th, Review on the 24th, Lunch: 4 in range.
+        assert_eq!(report.cancelled, 4);
+        assert_eq!(report.content_duplicates, 0);
+
+        let (list, report) = agenda(ev, r, Tz::UTC, false, true);
+        assert_eq!(report.cancelled, 4);
+        let shown: Vec<_> = list
+            .iter()
+            .map(|o| (o.start.to_string(), o.summary.as_str(), o.cancelled))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("2026-11-24 09:00:00".into(), "Old sync", true),
+                ("2026-11-24 15:00:00".into(), "Review", true),
+                ("2026-11-25 09:00:00".into(), "Old sync", true),
+                ("2026-11-25 12:00:00".into(), "Lunch", false),
+                ("2026-11-25 12:00:00".into(), "Lunch", true),
+                ("2026-11-25 15:00:00".into(), "Review", false),
+            ]
+        );
     }
 
     #[test]
@@ -438,6 +494,7 @@ mod tests {
             ev,
             range("2026-11-01 00:00", "2027-01-01 00:00"),
             Tz::Pacific__Auckland,
+            false,
             false,
         );
         assert_eq!(starts(&list), ["2026-11-27 00:00", "2026-12-27 00:00"]);
@@ -460,6 +517,7 @@ mod tests {
             range("2026-11-23 00:00", "2026-11-24 00:00"),
             Tz::UTC,
             false,
+            false,
         );
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].summary, "New");
@@ -478,6 +536,7 @@ mod tests {
             range("2026-11-23 00:00", "2026-11-24 00:00"),
             Tz::UTC,
             false,
+            false,
         );
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].calendar, "home, work");
@@ -487,6 +546,7 @@ mod tests {
             range("2026-11-23 00:00", "2026-11-24 00:00"),
             Tz::UTC,
             true,
+            false,
         );
         assert_eq!(list.len(), 2);
     }
@@ -501,6 +561,7 @@ mod tests {
             ev,
             range("2026-11-23 00:00", "2026-11-24 00:00"),
             Tz::UTC,
+            false,
             false,
         );
         assert_eq!(list.len(), 1);
@@ -524,6 +585,7 @@ mod tests {
             range("2026-12-01 00:00", "2026-12-10 00:00"),
             Tz::America__Vancouver,
             false,
+            false,
         );
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
         let summaries: Vec<&str> = list.iter().map(|o| o.summary.as_str()).collect();
@@ -534,7 +596,7 @@ mod tests {
     }
 
     fn run(ics: &str, from: &str, to: &str) -> (Vec<String>, Vec<String>) {
-        let (list, report) = agenda(events(ics, "a"), range(from, to), Tz::UTC, false);
+        let (list, report) = agenda(events(ics, "a"), range(from, to), Tz::UTC, false, false);
         (starts(&list), report.warnings)
     }
 
