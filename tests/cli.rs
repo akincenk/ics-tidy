@@ -78,9 +78,9 @@ fn csv_output() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "start,end,all_day,summary,location,calendar,uid\r\n\
-         2026-11-26T06:30,2026-11-26T07:30,false,Gym,,home,B1E3C0DE-0005@home.example\r\n\
-         2026-11-26T15:00,2026-11-26T16:00,false,Dentist,,\"work, home\",dentist-shared@example.com\r\n"
+        "start,end,all_day,summary,location,calendar,uid,cancelled\r\n\
+         2026-11-26T06:30,2026-11-26T07:30,false,Gym,,home,B1E3C0DE-0005@home.example,false\r\n\
+         2026-11-26T15:00,2026-11-26T16:00,false,Dentist,,\"work, home\",dentist-shared@example.com,false\r\n"
     );
 }
 
@@ -279,4 +279,41 @@ fn strict_exits_1_on_warnings() {
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("1 warnings"), "{err}");
     std::fs::remove_file(bad).ok();
+}
+
+#[test]
+fn cancelled_count_covers_only_the_range() {
+    let mut args = vec![
+        "agenda",
+        "--from",
+        "2026-11-29",
+        "--tz",
+        "America/Vancouver",
+    ];
+    args.extend(FILES);
+    let (code, _, err) = run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("; 0 cancelled skipped;"), "{err}");
+}
+
+#[test]
+fn include_cancelled_marks_them() {
+    let mut args = vec![
+        "agenda",
+        "--from",
+        "2026-11-26",
+        "--to",
+        "2026-11-26",
+        "--tz",
+        "America/Vancouver",
+        "--include-cancelled",
+    ];
+    args.extend(FILES);
+    let (code, out, err) = run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("  10:00-11:30    [cancelled] Forklift safety refresher  [team-shared]"),
+        "{out}"
+    );
+    assert!(err.contains("; 1 cancelled shown;"), "{err}");
 }

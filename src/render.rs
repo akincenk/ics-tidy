@@ -41,7 +41,8 @@ pub fn text(list: &[Occurrence]) -> String {
         } else {
             summary
         };
-        out.push_str(&format!("  {when:<14} {title}"));
+        let mark = if o.cancelled { "[cancelled] " } else { "" };
+        out.push_str(&format!("  {when:<14} {mark}{title}"));
         if o.all_day && last_day > d {
             out.push_str(&format!(" (until {})", last_day.format("%a %Y-%m-%d")));
         }
@@ -56,7 +57,7 @@ pub fn text(list: &[Occurrence]) -> String {
 /// CSV with a header row. Timed entries use `YYYY-MM-DDTHH:MM` with an
 /// exclusive end; all-day entries use dates with an inclusive last day.
 pub fn csv(list: &[Occurrence]) -> String {
-    let mut out = String::from("start,end,all_day,summary,location,calendar,uid\r\n");
+    let mut out = String::from("start,end,all_day,summary,location,calendar,uid,cancelled\r\n");
     for o in list {
         let (start, end) = if o.all_day {
             (
@@ -77,6 +78,7 @@ pub fn csv(list: &[Occurrence]) -> String {
             o.location.clone(),
             o.calendar.clone(),
             o.uid.clone().unwrap_or_default(),
+            o.cancelled.to_string(),
         ];
         let row: Vec<String> = fields.iter().map(|f| field(f)).collect();
         out.push_str(&row.join(","));
@@ -137,6 +139,7 @@ mod tests {
             location: String::new(),
             calendar: "work".into(),
             uid: Some("u1".into()),
+            cancelled: false,
         }
     }
 
@@ -163,7 +166,7 @@ mod tests {
         )];
         assert_eq!(
             csv(&list),
-            "start,end,all_day,summary,location,calendar,uid\r\n2026-11-23T09:00,2026-11-23T10:00,false,\"'=HYPERLINK(\"\"x\"\"), now\",,work,u1\r\n"
+            "start,end,all_day,summary,location,calendar,uid,cancelled\r\n2026-11-23T09:00,2026-11-23T10:00,false,\"'=HYPERLINK(\"\"x\"\"), now\",,work,u1,false\r\n"
         );
     }
 

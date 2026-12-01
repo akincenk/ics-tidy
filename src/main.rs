@@ -46,6 +46,9 @@ enum Command {
         /// Keep entries with the same title and time from different calendars.
         #[arg(long)]
         keep_duplicates: bool,
+        /// Show cancelled entries, marked [cancelled], instead of leaving them out.
+        #[arg(long)]
+        include_cancelled: bool,
     },
     /// Merge .ics files into one calendar, keeping one copy of each event.
     Merge {
@@ -172,6 +175,7 @@ fn run(cli: Cli) -> Result<usize, String> {
             tz,
             format,
             keep_duplicates,
+            include_cancelled,
         } => {
             let display = display_zone(tz.as_deref())?;
             let from = from.unwrap_or_else(|| Utc::now().with_timezone(&display).date_naive());
@@ -193,7 +197,8 @@ fn run(cli: Cli) -> Result<usize, String> {
                 let (source, calendar, cals) = parse_input(f, &mut warnings)?;
                 events.extend(events_in(&cals, &source, &calendar, &mut warnings));
             }
-            let (list, report) = agenda::agenda(events, range, display, keep_duplicates);
+            let (list, report) =
+                agenda::agenda(events, range, display, keep_duplicates, include_cancelled);
             let out = match format {
                 Format::Text => render::text(&list),
                 Format::Csv => render::csv(&list),
@@ -207,7 +212,7 @@ fn run(cli: Cli) -> Result<usize, String> {
                 eprintln!("warning: {}", render::escape_controls(w, &[]));
             }
             eprintln!(
-                "ics-tidy: {} files, {} events, {} entries from {from} to {} ({display}); removed {} same-UID copies and {} same title-and-time entries; {} cancelled skipped; {} warnings",
+                "ics-tidy: {} files, {} events, {} entries from {from} to {} ({display}); removed {} same-UID copies and {} same title-and-time entries; {} cancelled {}; {} warnings",
                 files.len(),
                 report.events,
                 list.len(),
@@ -215,6 +220,11 @@ fn run(cli: Cli) -> Result<usize, String> {
                 report.uid_duplicates,
                 report.content_duplicates,
                 report.cancelled,
+                if include_cancelled {
+                    "shown"
+                } else {
+                    "skipped"
+                },
                 warnings.len() + report.warnings.len()
             );
             Ok(warnings.len() + report.warnings.len())
