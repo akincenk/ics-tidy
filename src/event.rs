@@ -2,12 +2,13 @@
 //! (3.3.6) and the event record used for expansion.
 
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
 
 use crate::parse::{Component, Property};
+use crate::zone::lookup_zone;
 
 /// A DATE or DATE-TIME value in the three forms RFC 5545 allows.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Time {
     /// `VALUE=DATE`, an all-day value.
     Date(NaiveDate),
@@ -16,7 +17,7 @@ pub enum Time {
     /// UTC (`Z` suffix).
     Utc(NaiveDateTime),
     /// Wall-clock time in an IANA zone (`TZID=`).
-    Zoned(NaiveDateTime, Tz),
+    Zoned(NaiveDateTime, TimeZone),
 }
 
 impl Time {
@@ -59,12 +60,6 @@ pub fn parse_time(
             )),
         },
     }
-}
-
-/// Find an IANA zone by name. Some producers write a leading slash
-/// (`/Europe/Berlin`), which is accepted.
-pub fn lookup_zone(id: &str) -> Option<Tz> {
-    id.trim().trim_start_matches('/').parse::<Tz>().ok()
 }
 
 /// Parse a DURATION value such as `PT1H30M`, `P1D` or `-P2W`.
@@ -150,7 +145,7 @@ pub fn event_from(c: &Component, calendar: &str) -> Result<(Event, Vec<String>),
 
     let start = time_of(c.prop("DTSTART").ok_or("VEVENT without DTSTART")?)?;
     let end = c.prop("DTEND").map(&mut time_of).transpose()?;
-    let duration = match (end, c.prop("DURATION")) {
+    let duration = match (&end, c.prop("DURATION")) {
         (None, Some(p)) => Some(parse_duration(&p.value)?),
         _ => None,
     };
@@ -245,7 +240,10 @@ mod tests {
             parse_time("20261123T090000", Some("/Europe/Berlin"), None)
                 .unwrap()
                 .0,
-            Time::Zoned(dt("2026-11-23 09:00"), Tz::Europe__Berlin)
+            Time::Zoned(
+                dt("2026-11-23 09:00"),
+                lookup_zone("Europe/Berlin").unwrap()
+            )
         );
     }
 

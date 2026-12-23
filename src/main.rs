@@ -3,10 +3,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use chrono::{Datelike, Days, Duration, NaiveDate, Utc};
-use chrono_tz::Tz;
 use clap::{Parser, Subcommand, ValueEnum};
+use jiff::tz::TimeZone;
 
-use ics_tidy::{agenda, event, events_in, merge, parse, render, write};
+use ics_tidy::{agenda, event, events_in, merge, parse, render, write, zone};
 
 #[derive(Parser)]
 #[command(
@@ -148,15 +148,15 @@ fn parse_input(
     Ok((source, calendar, cals))
 }
 
-fn display_zone(name: Option<&str>) -> Result<Tz, String> {
+fn display_zone(name: Option<&str>) -> Result<TimeZone, String> {
     match name {
-        Some(n) => event::lookup_zone(n).ok_or_else(|| {
+        Some(n) => zone::lookup_zone(n).ok_or_else(|| {
             format!("unknown time zone {n:?} (use an IANA name such as America/Vancouver)")
         }),
         None => Ok(iana_time_zone::get_timezone()
             .ok()
-            .and_then(|n| event::lookup_zone(&n))
-            .unwrap_or(Tz::UTC)),
+            .and_then(|n| zone::lookup_zone(&n))
+            .unwrap_or(TimeZone::UTC)),
     }
 }
 
@@ -178,7 +178,8 @@ fn run(cli: Cli) -> Result<usize, String> {
             include_cancelled,
         } => {
             let display = display_zone(tz.as_deref())?;
-            let from = from.unwrap_or_else(|| Utc::now().with_timezone(&display).date_naive());
+            let from =
+                from.unwrap_or_else(|| zone::from_utc(&display, Utc::now().naive_utc()).date());
             let end_day = match to {
                 Some(t) if t < from => return Err(format!("--to {t} is before --from {from}")),
                 Some(t) => t.succ_opt(),
@@ -198,7 +199,7 @@ fn run(cli: Cli) -> Result<usize, String> {
                 events.extend(events_in(&cals, &source, &calendar, &mut warnings));
             }
             let (list, report) =
-                agenda::agenda(events, range, display, keep_duplicates, include_cancelled);
+                agenda::agenda(events, range, &display, keep_duplicates, include_cancelled);
             let out = match format {
                 Format::Text => render::text(&list),
                 Format::Csv => render::csv(&list),
@@ -212,11 +213,12 @@ fn run(cli: Cli) -> Result<usize, String> {
                 eprintln!("warning: {}", render::escape_controls(w, &[]));
             }
             eprintln!(
-                "ics-tidy: {} files, {} events, {} entries from {from} to {} ({display}); removed {} same-UID copies and {} same title-and-time entries; {} cancelled {}; {} warnings",
+                "ics-tidy: {} files, {} events, {} entries from {from} to {} ({}); removed {} same-UID copies and {} same title-and-time entries; {} cancelled {}; {} warnings",
                 files.len(),
                 report.events,
                 list.len(),
                 end_day - Duration::days(1),
+                display.iana_name().unwrap_or("unknown zone"),
                 report.uid_duplicates,
                 report.content_duplicates,
                 report.cancelled,

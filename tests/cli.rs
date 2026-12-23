@@ -35,7 +35,6 @@ fn agenda_of_the_example_week() {
     assert_eq!(code, 0, "{err}");
     for line in [
         "Tue 2026-11-24",
-        "  08:00-08:45    Supplier call (Izmir plant)  [work]",
         "  06:30-07:30    Gym  [home]",
         "  15:00-16:00    Dentist  [work, home]",
         "  07:00-07:15    Warehouse standup (moved for delivery) (Dock 3 office)  [work]",
@@ -57,6 +56,25 @@ fn agenda_of_the_example_week() {
     assert!(
         err.contains("removed 1 same-UID copies and 1 same title-and-time entries"),
         "{err}"
+    );
+}
+
+#[test]
+fn events_from_another_zone_are_converted() {
+    let (code, out, err) = run(&[
+        "agenda",
+        "--from",
+        "2026-11-24",
+        "--days",
+        "1",
+        "--tz",
+        "America/Toronto",
+        FILES[0],
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("  11:00-11:45    Supplier call (Izmir plant)  [work]"),
+        "{out}"
     );
 }
 

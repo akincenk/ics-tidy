@@ -33,7 +33,7 @@ People who have the same week spread over several calendars (work, home, a share
 ## What it does
 
 - **Recurrence**: `RRULE`, `RDATE` and `EXDATE`, expanded with the [rrule](https://crates.io/crates/rrule) crate. Instances changed in place (`RECURRENCE-ID`) replace the original instance; cancelled events and instances (`STATUS:CANCELLED`) are left out and counted in the summary line, only those inside the range; `--include-cancelled` shows them marked `[cancelled]`. A `DTSTART` that the rule would not produce (a Friday start on a Tuesday/Thursday rule) is still shown as the first instance and counts toward `COUNT`, as RFC 5545 3.8.5.3 says, with a warning: the RFC calls such a set undefined, so other programs may show it differently.
-- **Time zones**: `TZID` values are IANA names (`America/Vancouver`, also `/Europe/Berlin`). Times are converted to the `--tz` zone, which defaults to this computer's zone. Floating times (no zone) and all-day dates are shown as written. A time inside a daylight saving gap uses the offset from before the gap, and a repeated time means the first one, as RFC 5545 section 3.3.5 says.
+- **Time zones**: `TZID` values are IANA names (`America/Vancouver`, also `/Europe/Berlin`). Times are converted to the `--tz` zone, which defaults to this computer's zone. Floating times (no zone) and all-day dates are shown as written. A time inside a daylight saving gap uses the offset from before the gap, and a repeated time means the first one, as RFC 5545 section 3.3.5 says. The zone rules come from the operating system's copy of the IANA time zone database (`/usr/share/zoneinfo`, or the folder named in `TZDIR`), so they follow its updates; without one, as on Windows, the copy built into the binary is used. This matters when a place changes its clocks: British Columbia has been on UTC-7 all year since 2026, and older data shows its winter times one hour early.
 - **Lenient `UNTIL`**: RFC 5545 wants `UNTIL` in UTC when the start has a zone, but many calendars write `UNTIL=20261231`. Such a date is read as the end of that day in the event's zone instead of dropping the rule.
 - **Duplicates, same UID**: events with the same `UID` and `RECURRENCE-ID` (the same event imported twice, or a shared calendar that also appears in your own) are kept once: the highest `SEQUENCE` wins, then the most recent `LAST-MODIFIED` or `DTSTAMP`, then the first file named.
 - **Duplicates, same content**: in the agenda, entries with the same title (ignoring case and extra spaces), start and end are shown once with all their calendars listed, as `[work, home]` above. `--keep-duplicates` turns this off. `merge --by-content` drops such events from the merged file too.
@@ -45,7 +45,7 @@ These are planned (see [ROADMAP.md](ROADMAP.md)): Windows zone names such as `Pa
 
 ## Stack
 
-Rust 2024 edition, Rust 1.88 or newer. Dependencies: `rrule` (recurrence), `chrono` and `chrono-tz` (dates and the IANA zone database built into the binary), `clap` (command line), `iana-time-zone` (finding this computer's zone). The iCalendar reader and writer (line unfolding and folding, parameters, escapes, components) are written in this crate.
+Rust 2024 edition, Rust 1.88 or newer. Dependencies: `rrule` (recurrence), `chrono` (dates), `jiff` (time zone rules, from the system or built into the binary), `clap` (command line), `iana-time-zone` (finding this computer's zone). The iCalendar reader and writer (line unfolding and folding, parameters, escapes, components) are written in this crate.
 
 ## How to run
 
@@ -98,17 +98,17 @@ ics-tidy agenda --strict --days 1 work.ics home.ics > today.txt || echo "check t
 ### As a library
 
 ```rust
-use ics_tidy::{agenda, events_in, parse};
+use ics_tidy::{agenda, events_in, parse, zone};
 
 let text = std::fs::read_to_string("examples/work.ics")?;
 let (calendars, mut warnings) = parse::parse(&text, "work.ics");
 let events = events_in(&calendars, "work.ics", "work", &mut warnings);
 let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(0, 0, 0).unwrap();
 let range = agenda::Range { from: day(23), to: day(30) };
-let (entries, report) = agenda::agenda(events, range, chrono_tz::Tz::America__Vancouver, false);
+let (entries, report) = agenda::agenda(events, range, &zone::lookup_zone("America/Vancouver").unwrap(), false, false);
 ```
 
-Modules: `parse` (reader), `write` (writer), `event` (dates, durations, VEVENT fields), `agenda` (expansion and duplicates), `merge`, `render` (text and CSV).
+Modules: `parse` (reader), `write` (writer), `event` (dates, durations, VEVENT fields), `zone` (time zone rules), `agenda` (expansion and duplicates), `merge`, `render` (text and CSV).
 
 ## Similar projects
 

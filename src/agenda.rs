@@ -4,13 +4,12 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, NaiveDateTime, Offset, TimeZone};
-use chrono_tz::Tz;
+use chrono::{DateTime, Duration, NaiveDateTime};
+use jiff::tz::TimeZone;
 use rrule::{RRule, RRuleSet, Unvalidated};
 
 use crate::event::{Event, Time, midnight};
-
-type RTz = rrule::Tz;
+use crate::zone::{from_utc, to_utc};
 
 /// One entry in the agenda, in the display time zone.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +52,7 @@ const MAX_PER_EVENT: u16 = u16::MAX;
 pub fn agenda(
     events: Vec<Event>,
     range: Range,
-    display: Tz,
+    display: &TimeZone,
     keep_duplicates: bool,
     include_cancelled: bool,
 ) -> (Vec<Occurrence>, Report) {
@@ -64,16 +63,19 @@ pub fn agenda(
     let events = dedupe_by_uid(events, &mut report);
 
     // Instances replaced or cancelled by a RECURRENCE-ID override, per UID.
-    let mut overridden: HashMap<&str, Vec<DateTime<RTz>>> = HashMap::new();
+    let mut overridden: HashMap<&str, Vec<NaiveDateTime>> = HashMap::new();
     for e in &events {
-        if let (Some(uid), Some(rid)) = (&e.uid, e.recurrence_id) {
-            overridden.entry(uid.as_str()).or_default().push(to_rr(rid));
+        if let (Some(uid), Some(rid)) = (&e.uid, &e.recurrence_id) {
+            overridden
+                .entry(uid.as_str())
+                .or_default()
+                .push(instant(rid));
         }
     }
 
     let mut out = Vec::new();
     for e in &events {
-        let skip: &[DateTime<RTz>] = match (&e.uid, e.recurrence_id) {
+        let skip: &[NaiveDateTime] = match (&e.uid, &e.recurrence_id) {
             (Some(uid), None) => overridden
                 .get(uid.as_str())
                 .map(Vec::as_slice)
@@ -111,7 +113,7 @@ fn dedupe_by_uid(events: Vec<Event>, report: &mut Report) -> Vec<Event> {
             kept.push(e);
             continue;
         };
-        let key = (uid, e.recurrence_id.map(instant_key));
+        let key = (uid, e.recurrence_id.as_ref().map(instant_key));
         match index.get(&key) {
             Some(&i) => {
                 report.uid_duplicates += 1;
@@ -169,50 +171,50 @@ pub fn normalize(s: &str) -> String {
 
 /// A key that is equal for two values naming the same instant (or the same
 /// date / floating time).
-pub fn instant_key(t: Time) -> String {
+pub fn instant_key(t: &Time) -> String {
     match t {
         Time::Date(d) => d.to_string(),
         Time::Floating(n) => format!("floating {n}"),
-        _ => to_rr(t).naive_utc().to_string(),
+        _ => instant(t).to_string(),
     }
 }
 
-/// Convert to the rrule crate's type. Dates and floating times are carried
-/// as UTC wall-clock values so recurrence works on the wall clock.
-fn to_rr(t: Time) -> DateTime<RTz> {
+/// The UTC time of a value. Dates and floating times have no zone and are
+/// carried as written.
+fn instant(t: &Time) -> NaiveDateTime {
     match t {
-        Time::Date(d) => RTz::UTC.from_utc_datetime(&midnight(d)),
-        Time::Floating(n) | Time::Utc(n) => RTz::UTC.from_utc_datetime(&n),
-        Time::Zoned(n, z) => resolve_local(z, n),
+        Time::Date(d) => midnight(*d),
+        Time::Floating(n) | Time::Utc(n) => *n,
+        Time::Zoned(n, z) => to_utc(z, *n),
     }
 }
 
-/// Local time to instant per RFC 5545 3.3.5: a repeated time means the first
-/// one; a time inside a gap uses the UTC offset from before the gap.
-fn resolve_local(z: Tz, n: NaiveDateTime) -> DateTime<RTz> {
-    let rz: RTz = z.into();
-    if let Some(dt) = rz.from_local_datetime(&n).earliest() {
-        return dt;
+/// The wall-clock time of an instant in the zone `start` is written in, which
+/// is where its recurrence rules apply.
+fn wall_clock(start: &Time, at: NaiveDateTime) -> NaiveDateTime {
+    match start {
+        Time::Zoned(_, z) => from_utc(z, at),
+        _ => at,
     }
-    let before = z.offset_from_utc_datetime(&(n - Duration::hours(3))).fix();
-    rz.from_utc_datetime(&(n - before))
+}
+
+/// The rrule crate runs on wall-clock times labelled as UTC, so that the zone
+/// rules in use are always those of [`crate::zone`].
+fn for_rrule(n: NaiveDateTime) -> DateTime<rrule::Tz> {
+    n.and_utc().with_timezone(&rrule::Tz::UTC)
 }
 
 /// Wall-clock time of an occurrence in the display zone.
-fn shown(kind: Time, at: DateTime<RTz>, display: Tz) -> NaiveDateTime {
+fn shown(kind: &Time, at: NaiveDateTime, display: &TimeZone) -> NaiveDateTime {
     match kind {
-        Time::Date(_) | Time::Floating(_) => at.naive_utc(),
-        Time::Utc(_) | Time::Zoned(..) => at.with_timezone(&display).naive_local(),
+        Time::Date(_) | Time::Floating(_) => at,
+        Time::Utc(_) | Time::Zoned(..) => from_utc(display, at),
     }
 }
 
 fn length(e: &Event) -> Duration {
-    let d = match (e.end, e.duration) {
-        (Some(end), _) => match (e.start, end) {
-            (Time::Date(s), Time::Date(t)) => t - s,
-            (Time::Floating(s), Time::Floating(t)) => t - s,
-            _ => to_rr(end) - to_rr(e.start),
-        },
+    let d = match (&e.end, e.duration) {
+        (Some(end), _) => instant(end) - instant(&e.start),
         (None, Some(d)) => d,
         (None, None) if e.start.is_date() => Duration::days(1),
         (None, None) => Duration::zero(),
@@ -224,30 +226,26 @@ fn length(e: &Event) -> Duration {
     }
 }
 
-/// RFC 5545 wants UNTIL in UTC when DTSTART has a time zone, but many
-/// calendars write a plain date (`UNTIL=20261231`) or a local time. Rewrite
-/// such values to the UTC instant they mean (a date means the end of that
-/// day) so the rule is not rejected.
-fn until_as_utc(rule: &str, start: Time) -> String {
+/// Rewrite UNTIL to the wall clock the rule runs on. RFC 5545 wants UNTIL in
+/// UTC when DTSTART has a time zone, but many calendars write a plain date
+/// (`UNTIL=20261231`, read as the end of that day) or a local time.
+fn until_on_wall_clock(rule: &str, start: &Time) -> String {
     let parts: Vec<String> = rule
         .split(';')
         .map(|part| {
             let Some((key, value)) = part.split_once('=') else {
                 return part.to_string();
             };
-            if !key.trim().eq_ignore_ascii_case("UNTIL") || value.ends_with(['Z', 'z']) {
+            if !key.trim().eq_ignore_ascii_case("UNTIL") {
                 return part.to_string();
             }
             let local = match crate::event::parse_time(value, None, None) {
                 Ok((Time::Date(d), _)) => d.and_hms_opt(23, 59, 59).expect("valid time"),
                 Ok((Time::Floating(n), _)) => n,
+                Ok((Time::Utc(n), _)) => wall_clock(start, n),
                 _ => return part.to_string(),
             };
-            let utc = match start {
-                Time::Zoned(_, z) => resolve_local(z, local).naive_utc(),
-                _ => local,
-            };
-            format!("{key}={}", utc.format("%Y%m%dT%H%M%SZ"))
+            format!("{key}={}", local.format("%Y%m%dT%H%M%SZ"))
         })
         .collect();
     parts.join(";")
@@ -256,27 +254,28 @@ fn until_as_utc(rule: &str, start: Time) -> String {
 /// All occurrences of one event that overlap `range`.
 fn expand(
     e: &Event,
-    skip: &[DateTime<RTz>],
+    skip: &[NaiveDateTime],
     range: Range,
-    display: Tz,
+    display: &TimeZone,
     warnings: &mut Vec<String>,
 ) -> Vec<Occurrence> {
-    let start = to_rr(e.start);
+    let start = instant(&e.start);
     let len = length(e);
     let label = || match &e.uid {
         Some(uid) => format!("{}: event {:?} (UID {uid})", e.calendar, e.summary),
         None => format!("{}: event {:?}", e.calendar, e.summary),
     };
 
-    let starts: Vec<DateTime<RTz>> =
+    let starts: Vec<NaiveDateTime> =
         if e.recurrence_id.is_some() || (e.rrules.is_empty() && e.rdates.is_empty()) {
             vec![start]
         } else {
+            let start = for_rrule(wall_clock(&e.start, start));
             let mut set = RRuleSet::new(start);
             let mut any_rule = false;
             let mut start_missing = false;
             for r in &e.rrules {
-                let parsed = until_as_utc(r, e.start).parse::<RRule<Unvalidated>>();
+                let parsed = until_on_wall_clock(r, &e.start).parse::<RRule<Unvalidated>>();
                 match parsed.and_then(|u| Ok((u.clone(), u.validate(start)?))) {
                     Ok((u, v)) => {
                         any_rule = true;
@@ -311,14 +310,11 @@ fn expand(
                 set = set.rdate(start);
             }
             for d in &e.rdates {
-                set = set.rdate(to_rr(*d));
-            }
-            for d in &e.exdates {
-                set = set.exdate(to_rr(*d));
+                set = set.rdate(for_rrule(wall_clock(&e.start, instant(d))));
             }
             // Wide window on purpose: the exact overlap test happens below.
-            let lo = RTz::UTC.from_utc_datetime(&(range.from - len - Duration::days(2)));
-            let hi = RTz::UTC.from_utc_datetime(&(range.to + Duration::days(2)));
+            let lo = for_rrule(range.from - len - Duration::days(2));
+            let hi = for_rrule(range.to + Duration::days(2));
             let result = set.after(lo).before(hi).all(MAX_PER_EVENT);
             if result.limited && result.dates.len() == usize::from(MAX_PER_EVENT) {
                 warnings.push(format!(
@@ -326,14 +322,31 @@ fn expand(
                     label()
                 ));
             }
-            result.dates
+            let excluded: Vec<NaiveDateTime> = e.exdates.iter().map(instant).collect();
+            let mut dates: Vec<NaiveDateTime> = result
+                .dates
+                .iter()
+                .map(|d| match &e.start {
+                    Time::Zoned(_, z) => to_utc(z, d.naive_utc()),
+                    _ => d.naive_utc(),
+                })
+                .filter(|d| !excluded.contains(d))
+                .collect();
+            // RFC 5545 3.8.5.3: duplicate instances are ignored (an RDATE on a rule
+            // date, or two wall-clock times that are one instant around a gap).
+            dates.sort_unstable();
+            dates.dedup();
+            dates
         };
 
     starts
         .into_iter()
         .filter(|s| !skip.contains(s))
         .filter_map(|s| {
-            let (begin, end) = (shown(e.start, s, display), shown(e.start, s + len, display));
+            let (begin, end) = (
+                shown(&e.start, s, display),
+                shown(&e.start, s + len, display),
+            );
             let overlaps = if begin == end {
                 begin >= range.from && begin < range.to
             } else {
@@ -370,6 +383,10 @@ mod tests {
             .collect()
     }
 
+    fn zone(id: &str) -> TimeZone {
+        crate::zone::lookup_zone(id).unwrap()
+    }
+
     fn dt(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
     }
@@ -396,7 +413,7 @@ mod tests {
         let (list, report) = agenda(
             ev,
             range("2026-10-01 00:00", "2026-12-01 00:00"),
-            Tz::America__Toronto,
+            &zone("America/Toronto"),
             false,
             false,
         );
@@ -417,7 +434,7 @@ mod tests {
         let (list, _) = agenda(
             ev,
             range("2026-11-24 00:00", "2026-11-25 00:00"),
-            Tz::America__Toronto,
+            &zone("America/Toronto"),
             false,
             false,
         );
@@ -436,7 +453,7 @@ mod tests {
         let (list, report) = agenda(
             ev,
             range("2026-11-20 00:00", "2026-11-30 00:00"),
-            Tz::UTC,
+            &TimeZone::UTC,
             false,
             false,
         );
@@ -458,14 +475,14 @@ mod tests {
             "work",
         );
         let r = range("2026-11-24 00:00", "2026-11-26 00:00");
-        let (list, report) = agenda(ev.clone(), r, Tz::UTC, false, false);
+        let (list, report) = agenda(ev.clone(), r, &TimeZone::UTC, false, false);
         assert_eq!(starts(&list), ["2026-11-25 12:00", "2026-11-25 15:00"]);
         assert!(list.iter().all(|o| !o.cancelled));
         // Old sync on the 24th and 25th, Review on the 24th, Lunch: 4 in range.
         assert_eq!(report.cancelled, 4);
         assert_eq!(report.content_duplicates, 0);
 
-        let (list, report) = agenda(ev, r, Tz::UTC, false, true);
+        let (list, report) = agenda(ev, r, &TimeZone::UTC, false, true);
         assert_eq!(report.cancelled, 4);
         let shown: Vec<_> = list
             .iter()
@@ -493,7 +510,7 @@ mod tests {
         let (list, _) = agenda(
             ev,
             range("2026-11-01 00:00", "2027-01-01 00:00"),
-            Tz::Pacific__Auckland,
+            &zone("Pacific/Auckland"),
             false,
             false,
         );
@@ -515,7 +532,7 @@ mod tests {
         let (list, report) = agenda(
             ev,
             range("2026-11-23 00:00", "2026-11-24 00:00"),
-            Tz::UTC,
+            &TimeZone::UTC,
             false,
             false,
         );
@@ -534,7 +551,7 @@ mod tests {
         let (list, report) = agenda(
             ev.clone(),
             range("2026-11-23 00:00", "2026-11-24 00:00"),
-            Tz::UTC,
+            &TimeZone::UTC,
             false,
             false,
         );
@@ -544,7 +561,7 @@ mod tests {
         let (list, _) = agenda(
             ev,
             range("2026-11-23 00:00", "2026-11-24 00:00"),
-            Tz::UTC,
+            &TimeZone::UTC,
             true,
             false,
         );
@@ -560,7 +577,7 @@ mod tests {
         let (list, report) = agenda(
             ev,
             range("2026-11-23 00:00", "2026-11-24 00:00"),
-            Tz::UTC,
+            &TimeZone::UTC,
             false,
             false,
         );
@@ -583,7 +600,7 @@ mod tests {
         let (list, report) = agenda(
             ev,
             range("2026-12-01 00:00", "2026-12-10 00:00"),
-            Tz::America__Vancouver,
+            &zone("America/Vancouver"),
             false,
             false,
         );
@@ -596,7 +613,13 @@ mod tests {
     }
 
     fn run(ics: &str, from: &str, to: &str) -> (Vec<String>, Vec<String>) {
-        let (list, report) = agenda(events(ics, "a"), range(from, to), Tz::UTC, false, false);
+        let (list, report) = agenda(
+            events(ics, "a"),
+            range(from, to),
+            &TimeZone::UTC,
+            false,
+            false,
+        );
         (starts(&list), report.warnings)
     }
 
@@ -643,9 +666,29 @@ mod tests {
     }
 
     #[test]
-    fn time_in_dst_gap_uses_offset_before_gap() {
-        // 02:30 does not exist in Toronto on 2027-03-14; RFC 5545 reads it as 03:30.
-        let at = resolve_local(Tz::America__Toronto, dt("2027-03-14 02:30"));
-        assert_eq!(at.naive_utc(), dt("2027-03-14 07:30"));
+    fn rules_run_on_the_wall_clock_around_a_gap() {
+        // 02:30 does not exist in Toronto on 2027-03-14; RFC 5545 reads it as
+        // 03:30. UNTIL and EXDATE in UTC, as most calendars write them.
+        let ev = events(
+            "BEGIN:VEVENT\nUID:n\nSUMMARY:Backup\nDTSTART;TZID=America/Toronto:20270312T023000\nDURATION:PT15M\nRRULE:FREQ=DAILY;UNTIL=20270316T063000Z\nEXDATE:20270315T063000Z\nEND:VEVENT",
+            "work",
+        );
+        let (list, report) = agenda(
+            ev,
+            range("2027-03-01 00:00", "2027-04-01 00:00"),
+            &zone("America/Toronto"),
+            false,
+            false,
+        );
+        assert_eq!(
+            starts(&list),
+            [
+                "2027-03-12 02:30",
+                "2027-03-13 02:30",
+                "2027-03-14 03:30",
+                "2027-03-16 02:30"
+            ]
+        );
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     }
 }
