@@ -9,10 +9,18 @@ use jiff::Timestamp;
 use jiff::civil;
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 
-/// Find an IANA zone by name. Some producers write a leading slash
-/// (`/Europe/Berlin`), which is accepted.
+use crate::windows_zones::WINDOWS_ZONES;
+
+/// Find a zone by its IANA name or by the Windows name that Outlook and
+/// Exchange write (`Pacific Standard Time`). Some producers write a leading
+/// slash (`/Europe/Berlin`), which is accepted.
 pub fn lookup_zone(id: &str) -> Option<TimeZone> {
-    TimeZone::get(id.trim().trim_start_matches('/'))
+    let id = id.trim().trim_start_matches('/');
+    let iana = WINDOWS_ZONES
+        .iter()
+        .find(|(windows, _)| windows.eq_ignore_ascii_case(id))
+        .map_or(id, |(_, iana)| iana);
+    TimeZone::get(iana)
         .ok()
         // "Etc/Unknown" is a valid name for "no idea", which behaves like UTC.
         .filter(|tz| !tz.is_unknown())
@@ -109,6 +117,24 @@ mod tests {
         }
         let far = dt("9999-12-31 00:00") + TimeDelta::days(4000 * 365);
         assert_eq!(from_utc(&tz, to_utc(&tz, far)), far);
+    }
+
+    #[test]
+    fn windows_names_stand_for_iana_zones() {
+        for (windows, iana) in [
+            ("Pacific Standard Time", "America/Los_Angeles"),
+            ("W. Europe Standard Time", "Europe/Berlin"),
+            ("turkey standard time", "Europe/Istanbul"),
+            ("UTC", "Etc/UTC"),
+        ] {
+            assert_eq!(lookup_zone(windows), lookup_zone(iana), "{windows}");
+            assert!(lookup_zone(windows).is_some(), "{windows}");
+        }
+        // Every row must name a zone that exists, or its events lose their zone.
+        let db = TimeZoneDatabase::bundled();
+        for (windows, iana) in WINDOWS_ZONES {
+            assert!(db.get(iana).is_ok(), "{windows}: {iana}");
+        }
     }
 
     #[test]

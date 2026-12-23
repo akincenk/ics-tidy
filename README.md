@@ -19,9 +19,8 @@ Fri 2026-11-27
   07:00-07:15    Warehouse standup (moved for delivery) (Dock 3 office)  [work]
   16:00-17:00    Month-end inventory report due  [work]
   22:00-02:00+1d Night delivery window (help a friend move)  [home]
-warning: examples/home.ics: VEVENT B1E3C0DE-0004@home.example: unknown time zone "Pacific Standard Time", read as local time
 warning: home: event "Gym" (UID B1E3C0DE-0005@home.example): DTSTART does not match RRULE "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261231"; shown as the first instance
-ics-tidy: 3 files, 15 events, 5 entries from 2026-11-26 to 2026-11-27 (America/Vancouver); removed 1 same-UID copies and 1 same title-and-time entries; 1 cancelled skipped; 2 warnings
+ics-tidy: 3 files, 15 events, 5 entries from 2026-11-26 to 2026-11-27 (America/Vancouver); removed 1 same-UID copies and 1 same title-and-time entries; 1 cancelled skipped; 1 warnings
 ```
 
 The calendars in `examples/` are made up. The agenda goes to standard output; warnings and the summary line go to standard error, so `> agenda.txt` keeps only the agenda.
@@ -33,7 +32,7 @@ People who have the same week spread over several calendars (work, home, a share
 ## What it does
 
 - **Recurrence**: `RRULE`, `RDATE` and `EXDATE`, expanded with the [rrule](https://crates.io/crates/rrule) crate. Instances changed in place (`RECURRENCE-ID`) replace the original instance; cancelled events and instances (`STATUS:CANCELLED`) are left out and counted in the summary line, only those inside the range; `--include-cancelled` shows them marked `[cancelled]`. A `DTSTART` that the rule would not produce (a Friday start on a Tuesday/Thursday rule) is still shown as the first instance and counts toward `COUNT`, as RFC 5545 3.8.5.3 says, with a warning: the RFC calls such a set undefined, so other programs may show it differently.
-- **Time zones**: `TZID` values are IANA names (`America/Vancouver`, also `/Europe/Berlin`). Times are converted to the `--tz` zone, which defaults to this computer's zone. Floating times (no zone) and all-day dates are shown as written. A time inside a daylight saving gap uses the offset from before the gap, and a repeated time means the first one, as RFC 5545 section 3.3.5 says. The zone rules come from the operating system's copy of the IANA time zone database (`/usr/share/zoneinfo`, or the folder named in `TZDIR`), so they follow its updates; without one, as on Windows, the copy built into the binary is used. This matters when a place changes its clocks: British Columbia has been on UTC-7 all year since 2026, and older data shows its winter times one hour early.
+- **Time zones**: `TZID` values are IANA names (`America/Vancouver`, also `/Europe/Berlin`) or the Windows names that Outlook and Exchange write (`W. Europe Standard Time`), read with the default zone Unicode CLDR gives for each. `Pacific Standard Time` is therefore Los Angeles time; British Columbia, which no longer changes its clocks, has its own name, `British Columbia Standard Time`. Times are converted to the `--tz` zone, which defaults to this computer's zone. Floating times (no zone) and all-day dates are shown as written. A time inside a daylight saving gap uses the offset from before the gap, and a repeated time means the first one, as RFC 5545 section 3.3.5 says. The zone rules come from the operating system's copy of the IANA time zone database (`/usr/share/zoneinfo`, or the folder named in `TZDIR`), so they follow its updates; without one, as on Windows, the copy built into the binary is used. This matters when a place changes its clocks: British Columbia has been on UTC-7 all year since 2026, and older data shows its winter times one hour early.
 - **Lenient `UNTIL`**: RFC 5545 wants `UNTIL` in UTC when the start has a zone, but many calendars write `UNTIL=20261231`. Such a date is read as the end of that day in the event's zone instead of dropping the rule.
 - **Duplicates, same UID**: events with the same `UID` and `RECURRENCE-ID` (the same event imported twice, or a shared calendar that also appears in your own) are kept once: the highest `SEQUENCE` wins, then the most recent `LAST-MODIFIED` or `DTSTAMP`, then the first file named.
 - **Duplicates, same content**: in the agenda, entries with the same title (ignoring case and extra spaces), start and end are shown once with all their calendars listed, as `[work, home]` above. `--keep-duplicates` turns this off. `merge --by-content` drops such events from the merged file too.
@@ -41,7 +40,7 @@ People who have the same week spread over several calendars (work, home, a share
 
 ### Not done yet
 
-These are planned (see [ROADMAP.md](ROADMAP.md)): Windows zone names such as `Pacific Standard Time` (read as local time for now, with a warning), custom `VTIMEZONE` definitions that are not IANA zones, `RANGE=THISANDFUTURE`, to-dos, JSON output and filters.
+These are planned (see [ROADMAP.md](ROADMAP.md)): custom `VTIMEZONE` definitions that are neither IANA nor Windows zones (read as local time for now, with a warning), `RANGE=THISANDFUTURE`, to-dos, JSON output and filters.
 
 ## Stack
 
@@ -122,4 +121,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Planned work is in [ROADMAP.md](ROADMAP.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The table of Windows zone names in `src/windows_zones.rs` comes from [Unicode CLDR](https://cldr.unicode.org/) and is under the [Unicode License v3](licenses/Unicode-3.0.txt).

@@ -22,6 +22,7 @@ pub mod event;
 pub mod merge;
 pub mod parse;
 pub mod render;
+mod windows_zones;
 pub mod write;
 pub mod zone;
 

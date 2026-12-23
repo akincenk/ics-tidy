@@ -49,10 +49,7 @@ fn agenda_of_the_example_week() {
     );
     assert!(!out.contains("Forklift"), "cancelled event shown");
     assert_eq!(out.matches("Warehouse standup").count(), 2, "{out}");
-    assert!(
-        err.contains("unknown time zone \"Pacific Standard Time\""),
-        "{err}"
-    );
+    assert!(!err.contains("unknown time zone"), "{err}");
     assert!(
         err.contains("removed 1 same-UID copies and 1 same title-and-time entries"),
         "{err}"
@@ -66,14 +63,20 @@ fn events_from_another_zone_are_converted() {
         "--from",
         "2026-11-24",
         "--days",
-        "1",
+        "2",
         "--tz",
         "America/Toronto",
         FILES[0],
+        FILES[1],
     ]);
     assert_eq!(code, 0, "{err}");
     assert!(
         out.contains("  11:00-11:45    Supplier call (Izmir plant)  [work]"),
+        "{out}"
+    );
+    // Written with the Windows name "Pacific Standard Time".
+    assert!(
+        out.contains("  13:00-14:30    Car service  [home]"),
         "{out}"
     );
 }
