@@ -2,7 +2,7 @@
 
 Planned work, roughly in order. Each item has a GitHub issue with the label `roadmap`. Estimates are hours of focused work including tests and docs; about 30 hours in total.
 
-1. **Windows time zone names** (3 h). Outlook and Exchange write `TZID:Pacific Standard Time`. Map Windows names to IANA zones with the CLDR `windowsZones.xml` table (bundled, with its license), so these events are converted instead of read as local time with a warning. Found while testing with `examples/home.ics` (the "Car service" event).
+1. **Windows time zone names** (3 h). Outlook and Exchange write `TZID:Pacific Standard Time`. Map Windows names to IANA zones with the CLDR `windowsZones.xml` table (bundled, with its license), so these events are converted instead of read as local time with a warning. Found while testing with `examples/home.ics` (the "Car service" event). **Done:** all 142 names in CLDR 49.1 are read, in any letter case.
 2. **Custom VTIMEZONE definitions** (3 h). When a `TZID` is not an IANA or Windows name, build the offsets from the file's own `VTIMEZONE` (`STANDARD`/`DAYLIGHT` with `RRULE` or `RDATE`) and use them for conversion.
 3. **`RECURRENCE-ID;RANGE=THISANDFUTURE`** (2 h). An override with this range changes the given instance and all later ones (RFC 5545 3.8.4.4). Today only the single instance is replaced.
 4. **DTSTART that does not match its rule** (1.5 h). RFC 5545 3.8.5.3 says DTSTART is always the first instance. With `DTSTART:20261124T100000Z` (a Tuesday) and `RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=2` the agenda currently shows only the Mondays. Add DTSTART as an instance, check how COUNT should count it, and document the choice. **Done:** DTSTART is added as the first instance and counts toward COUNT, with a warning.

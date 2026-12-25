@@ -16,7 +16,7 @@ pub enum Time {
     Floating(NaiveDateTime),
     /// UTC (`Z` suffix).
     Utc(NaiveDateTime),
-    /// Wall-clock time in an IANA zone (`TZID=`).
+    /// Wall-clock time in a known zone (`TZID=`).
     Zoned(NaiveDateTime, TimeZone),
 }
 
@@ -249,9 +249,9 @@ mod tests {
 
     #[test]
     fn unknown_zone_is_floating_with_warning() {
-        let (t, w) = parse_time("20261123T090000", Some("Pacific Standard Time"), None).unwrap();
+        let (t, w) = parse_time("20261123T090000", Some("Customized Time Zone"), None).unwrap();
         assert_eq!(t, Time::Floating(dt("2026-11-23 09:00")));
-        assert!(w.unwrap().contains("Pacific Standard Time"));
+        assert!(w.unwrap().contains("Customized Time Zone"));
     }
 
     #[test]
