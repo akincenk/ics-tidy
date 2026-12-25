@@ -24,6 +24,7 @@ Layout:
 - `src/parse.rs`: line unfolding, content lines, parameters, the component tree.
 - `src/write.rs`: writing components back with 75-octet folding.
 - `src/event.rs`: DATE and DATE-TIME values, durations, VEVENT fields.
+- `src/zone.rs`: time zone lookup and conversion between wall-clock time and UTC.
 - `src/agenda.rs`: recurrence expansion, overrides, duplicate removal.
 - `src/merge.rs`: merging calendars.
 - `src/render.rs`: text and CSV output.

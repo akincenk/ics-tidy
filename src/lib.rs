@@ -12,7 +12,7 @@
 //! let events = events_in(&calendars, "work.ics", "work", &mut warnings);
 //! let day = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(0, 0, 0).unwrap();
 //! let range = agenda::Range { from: day(23), to: day(30) };
-//! let (list, report) = agenda::agenda(events, range, chrono_tz::Tz::UTC, false, false);
+//! let (list, report) = agenda::agenda(events, range, &jiff::tz::TimeZone::UTC, false, false);
 //! assert_eq!(list.len(), 3);
 //! assert_eq!(report.events, 1);
 //! ```
@@ -23,6 +23,7 @@ pub mod merge;
 pub mod parse;
 pub mod render;
 pub mod write;
+pub mod zone;
 
 use parse::{Component, Warning};
 

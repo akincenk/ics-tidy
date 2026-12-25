@@ -119,7 +119,7 @@ fn recurrence_key(c: &Component) -> String {
         return String::new();
     };
     match parse_time(&p.value, p.param("TZID"), p.param("VALUE")) {
-        Ok((t, _)) => instant_key(t),
+        Ok((t, _)) => instant_key(&t),
         Err(_) => p.value.trim().to_string(),
     }
 }
