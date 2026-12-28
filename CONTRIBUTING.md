@@ -42,6 +42,10 @@ Layout:
 - CI must be green: tests on Linux, macOS and Windows, the minimum Rust version, clippy, rustfmt, gitleaks and zizmor.
 - Do not commit secrets or real personal data. Example calendars use made-up names and `example.com` addresses.
 
+## Releases
+
+Set the version in `Cargo.toml` and `Cargo.lock` with a pull request (this also test-builds the binaries). After the merge, push the tag `vX.Y.Z`: the release workflow builds the binaries and creates a draft release. Write the notes, then publish the draft.
+
 ## License
 
 By contributing you agree that your work is released under the MIT license of this project.
