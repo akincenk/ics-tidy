@@ -59,11 +59,11 @@ Releases after v0.2.0 come with a binary for each of these on the [releases page
 | Linux, x86-64 (any distribution) | `x86_64-unknown-linux-musl.tar.gz` |
 | Windows, x86-64 | `x86_64-pc-windows-msvc.zip` |
 
-Unpack the archive and put `ics-tidy` in a folder on your `PATH`. `SHA256SUMS` lists the checksums, and the [GitHub CLI](https://cli.github.com) can check that a file was built by this repository's release workflow:
+Unpack the archive and put `ics-tidy` in a folder on your `PATH`. `SHA256SUMS` lists the checksums, and the [GitHub CLI](https://cli.github.com) (after `gh auth login`) can check that a file was built by this repository's release workflow:
 
 ```console
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify ics-tidy-*.tar.gz --repo akincenk/ics-tidy
+gh attestation verify FILE --repo akincenk/ics-tidy
 ```
 
 On macOS use `shasum -a 256` in place of `sha256sum`. The macOS binaries are not notarized by Apple, so macOS blocks one that was downloaded with a browser until you run `xattr -d com.apple.quarantine ics-tidy`.
