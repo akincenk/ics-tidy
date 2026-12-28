@@ -262,8 +262,8 @@ fn expand(
     let start = instant(&e.start);
     let len = length(e);
     let label = || match &e.uid {
-        Some(uid) => format!("{}: event {:?} (UID {uid})", e.calendar, e.summary),
-        None => format!("{}: event {:?}", e.calendar, e.summary),
+        Some(uid) => format!("{}: event {:?} (UID {uid})", e.source, e.summary),
+        None => format!("{}: event {:?}", e.source, e.summary),
     };
 
     let starts: Vec<NaiveDateTime> =
@@ -379,7 +379,7 @@ mod tests {
         top[0]
             .children
             .iter()
-            .map(|c| event_from(c, calendar).unwrap().0)
+            .map(|c| event_from(c, "test.ics", calendar).unwrap().0)
             .collect()
     }
 

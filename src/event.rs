@@ -125,13 +125,19 @@ pub struct Event {
     pub cancelled: bool,
     /// LAST-MODIFIED, else DTSTAMP, as written (UTC, compares as text).
     pub modified: String,
+    /// Where the event was read from (file path), used in warnings.
+    pub source: String,
     /// Calendar name shown in the agenda (file name without extension).
     pub calendar: String,
 }
 
 /// Read one VEVENT. Returns the event plus warnings about values that were
 /// read in a forgiving way. A VEVENT without a usable DTSTART is an error.
-pub fn event_from(c: &Component, calendar: &str) -> Result<(Event, Vec<String>), String> {
+pub fn event_from(
+    c: &Component,
+    source: &str,
+    calendar: &str,
+) -> Result<(Event, Vec<String>), String> {
     let mut warnings = Vec::new();
     let mut time_of = |p: &Property| -> Result<Time, String> {
         let (t, w) = parse_time(&p.value, p.param("TZID"), p.param("VALUE"))?;
@@ -204,6 +210,7 @@ pub fn event_from(c: &Component, calendar: &str) -> Result<(Event, Vec<String>),
             .or_else(|| c.prop("DTSTAMP"))
             .map(|p| p.value.trim().to_string())
             .unwrap_or_default(),
+        source: source.to_string(),
         calendar: calendar.to_string(),
     };
     Ok((event, warnings))
