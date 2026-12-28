@@ -19,7 +19,7 @@ Fri 2026-11-27
   07:00-07:15    Warehouse standup (moved for delivery) (Dock 3 office)  [work]
   16:00-17:00    Month-end inventory report due  [work]
   22:00-02:00+1d Night delivery window (help a friend move)  [home]
-warning: home: event "Gym" (UID B1E3C0DE-0005@home.example): DTSTART does not match RRULE "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261231"; shown as the first instance
+warning: examples/home.ics: event "Gym" (UID B1E3C0DE-0005@home.example): DTSTART does not match RRULE "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261231"; shown as the first instance
 ics-tidy: 3 files, 15 events, 5 entries from 2026-11-26 to 2026-11-27 (America/Vancouver); removed 1 same-UID copies and 1 same title-and-time entries; 1 cancelled skipped; 1 warnings
 ```
 

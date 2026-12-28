@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::agenda::{instant_key, normalize};
-use crate::event::parse_time;
+use crate::event::{Time, parse_time};
 use crate::parse::{Component, Property, Warning};
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -125,10 +125,21 @@ fn recurrence_key(c: &Component) -> String {
 }
 
 fn content_key(c: &Component) -> String {
-    let raw = |name: &str| {
-        c.prop(name)
-            .map(|p| format!("{}|{}", p.param("TZID").unwrap_or(""), p.value.trim()))
-            .unwrap_or_default()
+    let raw = |p: &Property| format!("{}|{}", p.param("TZID").unwrap_or(""), p.value.trim());
+    let repeats = c.prop("RRULE").is_some() || c.prop("RDATE").is_some();
+    let time = |name: &str| {
+        let Some(p) = c.prop(name) else {
+            return String::new();
+        };
+        match parse_time(&p.value, p.param("TZID"), p.param("VALUE")) {
+            // Two series that start at the same instant drift apart when one zone changes its clocks.
+            Ok((Time::Zoned(n, z), None)) if repeats => {
+                format!("{}|{n}", z.iana_name().unwrap_or_default())
+            }
+            Ok((t, None)) => instant_key(&t),
+            // Unknown zone or unreadable value: only the same text is the same time.
+            _ => raw(p),
+        }
     };
     let summary = c
         .prop("SUMMARY")
@@ -140,9 +151,9 @@ fn content_key(c: &Component) -> String {
         .collect();
     format!(
         "{summary}\n{}\n{}\n{}\n{}",
-        raw("DTSTART"),
-        raw("DTEND"),
-        raw("DURATION"),
+        time("DTSTART"),
+        time("DTEND"),
+        c.prop("DURATION").map(raw).unwrap_or_default(),
         rules.join(";")
     )
 }
@@ -226,6 +237,42 @@ mod tests {
         let (out, report) = merge(&[a, b], true, &mut Vec::new());
         assert_eq!(out.children.len(), 1);
         assert_eq!(report.content_duplicates, 1);
+    }
+
+    #[test]
+    fn by_content_compares_times_not_zone_spelling() {
+        let kept = |a: &str, b: &str| {
+            let event = |uid: &str, body: &str| {
+                format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Demo\n{body}\nEND:VEVENT")
+            };
+            let input = [cal(&event("a", a), "a.ics"), cal(&event("b", b), "b.ics")];
+            merge(&input, true, &mut Vec::new()).0.children.len()
+        };
+        let windows = "DTSTART;TZID=Pacific Standard Time:20270318T100000";
+        let iana = "DTSTART;TZID=America/Los_Angeles:20270318T100000";
+        assert_eq!(kept(windows, iana), 1);
+        assert_eq!(kept(windows, "DTSTART:20270318T170000Z"), 1);
+        assert_eq!(kept(windows, "DTSTART:20270318T100000"), 2, "floating");
+
+        // Same first instant, but New York and Lima differ after the clock change.
+        let weekly = |start: &str| format!("{start}\nRRULE:FREQ=WEEKLY");
+        assert_eq!(kept(&weekly(windows), &weekly(iana)), 1);
+        assert_eq!(
+            kept(
+                &weekly("DTSTART;TZID=America/New_York:20270118T100000"),
+                &weekly("DTSTART;TZID=America/Lima:20270118T100000"),
+            ),
+            2
+        );
+
+        // Unknown zones cannot be compared, so nothing is dropped.
+        assert_eq!(
+            kept(
+                "DTSTART;TZID=Office A:20270318T100000",
+                "DTSTART;TZID=Office B:20270318T100000",
+            ),
+            2
+        );
     }
 
     #[test]

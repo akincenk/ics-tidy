@@ -338,3 +338,19 @@ fn include_cancelled_marks_them() {
     );
     assert!(err.contains("; 1 cancelled shown;"), "{err}");
 }
+
+#[test]
+fn rrule_warning_names_the_file() {
+    let (_, _, err) = run(&[
+        "agenda",
+        "--from",
+        "2026-11-23",
+        "--tz",
+        "America/Vancouver",
+        "examples/home.ics",
+    ]);
+    assert!(
+        err.contains("warning: examples/home.ics: event \"Gym\""),
+        "{err}"
+    );
+}

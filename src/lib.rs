@@ -50,7 +50,7 @@ pub fn events_in(
                 Some(u) => format!("VEVENT {}", u.value.trim()),
                 None => "VEVENT without UID".to_string(),
             };
-            match event::event_from(c, calendar) {
+            match event::event_from(c, source, calendar) {
                 Ok((e, ws)) => {
                     for w in ws {
                         warn(format!("{label}: {w}"));
