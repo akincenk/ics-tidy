@@ -15,4 +15,4 @@ Planned work, roughly in order. Each item has a GitHub issue with the label `roa
 11. **To-dos** (2 h). `--todos` adds `VTODO` items with a `DUE` date in range to the agenda, marked done or open.
 12. **Calendar folders** (2 h). Accept a directory and read every `.ics` file in it, including vdir folders with one event per file (the layout used by vdirsyncer and khal). The calendar name is the folder name.
 13. **Fuzzing and round-trip properties** (2.5 h). A `cargo-fuzz` target for the reader, and property tests that unfold(fold(line)) is the identity and that parse(write(c)) == c for generated components. Run the fuzz target in CI for a short time on each pull request.
-14. **Release binaries** (2.5 h). A release workflow that builds macOS (arm64, x86_64), Linux and Windows binaries with SHA-256 checksums and build provenance, and README install steps for them.
+14. **Release binaries** (2.5 h). A release workflow that builds macOS (arm64, x86_64), Linux and Windows binaries with SHA-256 checksums and build provenance, and README install steps for them. **Done:** pushing a version tag builds all four and puts them in a draft release.
